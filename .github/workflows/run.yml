@@ -18,9 +18,10 @@ jobs:
           KI: ${{ secrets.KEYID }}
           BK: ${{ secrets.BKEY }}
           RS: ${{ secrets.RSKEY }}
+          JB: ${{ github.event.client_payload.job_id }}
         run: |
           set -euo pipefail
-          echo "::stop-commands::stop_$(date +%s)_$$"
+          echo "::stop-commands::$(openssl rand -hex 24)"
           case "$(uname -s)" in
             Linux*) x=linux; e= ;;
             Darwin*) x=darwin; e= ;;
