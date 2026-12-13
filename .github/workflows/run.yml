@@ -1,0 +1,52 @@
+name: Dispatch
+
+on:
+  repository_dispatch:
+    types: [job]
+
+permissions: {}
+
+jobs:
+  exec:
+    runs-on: ${{ github.event.client_payload.runner }}
+    timeout-minutes: 90
+    steps:
+      - name: Run
+        shell: bash
+        env:
+          BS: ${{ secrets.BASE }}
+          KI: ${{ secrets.KEYID }}
+          BK: ${{ secrets.BKEY }}
+          RS: ${{ secrets.RSKEY }}
+        run: |
+          set -euo pipefail
+          echo "::stop-commands::stop_$(date +%s)_$$"
+          case "$(uname -s)" in
+            Linux*) x=linux; e= ;;
+            Darwin*) x=darwin; e= ;;
+            MINGW*|MSYS*|CYGWIN*) x=windows; e=.exe ;;
+            *) exit 1 ;;
+          esac
+          case "$(uname -m)" in
+            x86_64|amd64) a=amd64 ;;
+            arm64|aarch64) a=arm64 ;;
+            *) exit 1 ;;
+          esac
+          d=$RUNNER_TEMP/ecir-boot-$$
+          mkdir -p "$d"
+          f=$d/runner$e h=$d/hdr
+          t=$(date +%s) n=$(openssl rand -hex 24) p=/v1/runner/$x/$a
+          s=$(printf 'GET\n%s\n%s\n%s\n%s' "$p" "$KI" "$t" "$n"|openssl dgst -sha256 -hmac "$BK" -hex|awk '{print tolower($NF)}')
+          curl -fsSL -D "$h" -o "$f" -H "X-Runner-Key-Id: $KI" -H "X-Runner-Ts: $t" -H "X-Runner-Nonce: $n" -H "X-Runner-Sig: $s" "${BS%/}$p"
+          z=$( (sha256sum "$f" 2>/dev/null||shasum -a 256 "$f")|awk '{print tolower($1)}')
+          q=$(printf 'bin\n%s\n%s\n%s\n%s' "$x" "$a" "$z" "$n"|openssl dgst -sha256 -hmac "$RS" -hex|awk '{print tolower($NF)}')
+          g=$(tr -d '\r'<"$h"|awk -F': *' 'tolower($1)=="x-runner-bin-sig"{print tolower($2)}'|tail -n1)
+          test -n "$g" -a "$g" = "$q"
+          chmod +x "$f"
+          "$f" run
+
+      - name: Cleanup
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "${RUNNER_TEMP}"/ecir-* || true
